@@ -1,4 +1,10 @@
 #include "systemcalls.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 /**
  * @param cmd the command to execute with system()
@@ -16,6 +22,11 @@ bool do_system(const char *cmd)
  *   and return a boolean true if the system() call completed with success
  *   or false() if it returned a failure
 */
+    int ret = system(cmd);
+    if(ret == -1 || WIFEXITED(ret) == 0 || WEXITSTATUS(ret) != 0)
+    {
+        return false;
+    }
 
     return true;
 }
@@ -47,7 +58,7 @@ bool do_exec(int count, ...)
     command[count] = NULL;
     // this line is to avoid a compile warning before your implementation is complete
     // and may be removed
-    command[count] = command[count];
+    // command[count] = command[count];
 
 /*
  * TODO:
@@ -58,10 +69,45 @@ bool do_exec(int count, ...)
  *   as second argument to the execv() command.
  *
 */
+    pid_t pid = fork();
+    if(pid == -1)
+    {
+        perror("fork failed");
+        return false;
+    }
+    else if(pid == 0)
+    {
+        int status;
+        status = execv(command[0], command);
+        if(status == -1)
+        {
+            perror("execv failed");
+            _exit(127);
+            return false;
+        }
+    }
 
     va_end(args);
 
-    return true;
+    int status;
+    pid_t waited;
+
+    do {
+        waited = waitpid(pid, &status, 0);
+    } while (waited == -1 && errno == EINTR);
+
+    if (waited == -1) {
+        perror("waitpid");
+        return false;
+    }
+
+    if (!WIFEXITED(status))
+        return false;
+
+    return WEXITSTATUS(status) == 0;
+
+
+    // return true;
 }
 
 /**
@@ -82,7 +128,7 @@ bool do_exec_redirect(const char *outputfile, int count, ...)
     command[count] = NULL;
     // this line is to avoid a compile warning before your implementation is complete
     // and may be removed
-    command[count] = command[count];
+    // command[count] = command[count];
 
 
 /*
@@ -93,7 +139,60 @@ bool do_exec_redirect(const char *outputfile, int count, ...)
  *
 */
 
+    pid_t pid = fork();
+
+    if (pid == -1)
+    {
+        perror("fork");
+        return false;
+    }
+
+    if (pid == 0) /* zero means pid returned to the child */
+    {
+        int fd = open(outputfile, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+
+        if (fd == -1)
+        {
+            perror("open");
+            _exit(127);
+        }
+
+        if (dup2(fd, STDOUT_FILENO) == -1)
+        {
+            perror("dup2");
+            close(fd);
+            _exit(127);
+        }
+
+        if (fd != STDOUT_FILENO) /* close the old file descriptor since we will use the new one */
+        {
+            close(fd);
+        }
+
+        execv(command[0], command);
+        perror("execv");
+        _exit(127);
+    }
+
     va_end(args);
 
-    return true;
+
+    int status;
+    pid_t waited;
+
+    do {
+        waited = waitpid(pid, &status, 0);
+    } while (waited == -1 && errno == EINTR);
+
+    if (waited == -1) {
+        perror("waitpid");
+        return false;
+    }
+
+    if (!WIFEXITED(status))
+        return false;
+
+    return WEXITSTATUS(status) == 0;
+
+    // return true;
 }
